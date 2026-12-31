@@ -1,0 +1,1005 @@
+================================================================================
+ INSIGHTOS — AI-POWERED BUSINESS INTELLIGENCE COPILOT
+ Complete Project Reference + Interview Preparation Sheet
+================================================================================
+
+--------------------------------------------------------------------------------
+TABLE OF CONTENTS
+--------------------------------------------------------------------------------
+ PART A — PROJECT DESCRIPTION
+   1.  What the project is (one-paragraph pitch)
+   2.  Problem it solves
+   3.  Feature list (the 11 modules)
+   4.  Tech stack (everything used, and why)
+   5.  Repository layout
+
+ PART B — HOW IT IS IMPLEMENTED
+   6.  High-level architecture
+   7.  Backend layering (routes -> services -> models)
+   8.  Database schema (SQLAlchemy models)
+   9.  The full data pipeline (upload -> report), step by step
+   10. The controlled query layer (AI safety model) — the core innovation
+   11. API surface (every endpoint)
+   12. Security design
+   13. Frontend architecture
+   14. Deployment (Docker)
+   15. Testing
+   16. Two real bugs that were found and fixed
+
+ PART C — INTERVIEW QUESTIONS & ANSWERS
+   Section 1: Project overview / elevator pitch
+   Section 2: Architecture & design decisions
+   Section 3: Data pipeline & ETL
+   Section 4: The AI copilot & controlled query layer (most likely deep-dive)
+   Section 5: Analytics, KPIs & ML
+   Section 6: Backend (FastAPI / Pydantic / SQLAlchemy)
+   Section 7: Database & data modeling
+   Section 8: Security & authentication
+   Section 9: Frontend (React / TypeScript)
+   Section 10: Performance, scaling & edge cases
+   Section 11: Testing & quality
+   Section 12: Deployment & DevOps
+   Section 13: Behavioral / "why did you do X" questions
+   Section 14: Rapid-fire quick answers
+
+
+================================================================================
+ PART A — PROJECT DESCRIPTION
+================================================================================
+
+--------------------------------------------------------------------------------
+1. WHAT THE PROJECT IS (ONE-PARAGRAPH PITCH)
+--------------------------------------------------------------------------------
+InsightOS is a full-stack, AI-powered Business Intelligence (BI) copilot. A user
+uploads an arbitrary CSV or Excel file and the platform automatically profiles it,
+cleans it, computes business KPIs, recommends and builds charts, answers natural-
+language questions about the data, detects anomalies, segments customers, and
+exports PDF / Excel / CSV reports — all inside a governed, authenticated
+workspace.
+
+The defining design principle: EVERY number is computed deterministically by
+Pandas/NumPy/scikit-learn. The LLM is used ONLY to (a) translate a natural-language
+question into a structured JSON "plan" and (b) narrate a verified result in prose.
+The AI NEVER writes or executes code or SQL, and never receives raw data rows.
+
+--------------------------------------------------------------------------------
+2. PROBLEM IT SOLVES
+--------------------------------------------------------------------------------
+Traditional BI tools (Power BI, Tableau) require manual modeling, and "chat with
+your data" tools (early LLM dashboards) are unsafe/unreliable because the model
+writes SQL/Python that may be wrong or destructive, and hallucinate numbers.
+
+InsightOS solves this with three ideas:
+  (1) Generic ingestion — any tabular file works, no per-dataset ETL.
+  (2) Deterministic analytics — all figures come from vetted pandas code.
+  (3) A "controlled query layer" — the LLM can only pick from a whitelist of
+      operations and validated columns, so it can never run arbitrary code or
+      fabricate a number.
+
+--------------------------------------------------------------------------------
+3. FEATURE LIST (THE 11 MODULES)
+--------------------------------------------------------------------------------
+ 1. User auth            — register/login (JWT), PBKDF2-HMAC-SHA256 hashing.
+ 2. Datasets             — upload CSV/XLSX/XLS, list, rename, delete, preview.
+ 3. Profiling            — shape, dtypes, missing values, unique counts, per-column
+                           stats, outliers (IQR), identifier/date detection,
+                           correlation matrix, a 0-100 quality score + issues.
+ 4. Cleaning engine      — 9 whitelisted operations with dry-run preview & history.
+ 5. Analytics engine     — automatic KPIs, insights, numeric/categorical summaries,
+                           time series, correlation, anomalies, segments, trends.
+ 6. Visualization engine — chart recommendations + builders (10 chart types).
+ 7. BI dashboard         — interactive dataset workspace (one page, tabbed).
+ 8. AI copilot           — natural-language Q&A via controlled query layer;
+                           rule-based fallback when no LLM key is set.
+ 9. ML & insights        — IsolationForest anomalies, KMeans segmentation, trend/OLS.
+ 10. Reports             — PDF (reportlab), Excel (openpyxl), CSV export.
+ 11. History             — per-dataset activity log + global analysis history.
+
+--------------------------------------------------------------------------------
+4. TECH STACK (EVERYTHING USED, AND WHY)
+--------------------------------------------------------------------------------
+BACKEND
+  Python 3.11+          — language.
+  FastAPI >=0.110       — async web framework, automatic OpenAPI docs.
+  Uvicorn               — ASGI server.
+  Pydantic v2           — request/response validation + serialization.
+  pydantic-settings     — env-driven configuration (INSIGHTOS_* / OPENAI_* prefix).
+  python-multipart      — handles multipart file uploads.
+  email-validator       — email validation on the register schema.
+  PyJWT                 — JWT (HS256) creation/verification.
+  SQLAlchemy 2 (ORM)    — declarative models, 2.0-style select() queries.
+  SQLite (default)      — zero-config local DB; PostgreSQL-compatible URL swap.
+  Pandas / NumPy        — all tabular computation (the deterministic core).
+  PyArrow               — parquet read/write (fast columnar on-disk storage).
+  openpyxl / xlrd       — read .xlsx / .xls Excel files.
+  scikit-learn          — IsolationForest (anomalies), KMeans (segments),
+                          StandardScaler.
+  reportlab             — PDF report generation.
+  httpx                 — HTTP client for the OpenAI-compatible LLM endpoint.
+  pytest / pytest-asyncio — test suite (30 tests).
+
+FRONTEND
+  React 18              — component UI.
+  TypeScript            — type safety.
+  Vite 5                — dev server (with /api proxy) + production bundler.
+  Tailwind CSS          — utility-first styling.
+  Recharts              — chart rendering (bar/line/pie/scatter/etc).
+  Lucide                — icon set.
+  React Router v6       — client-side routing + protected routes.
+  Axios                 — HTTP client with JWT interceptor.
+
+AI
+  Any OpenAI-compatible endpoint (base URL + model configurable). OPTIONAL —
+  without a key the deterministic rule-based planner runs.
+
+DEPLOYMENT
+  Docker multi-stage builds, Nginx (serves built SPA + proxies /api), docker-compose.
+
+--------------------------------------------------------------------------------
+5. REPOSITORY LAYOUT
+--------------------------------------------------------------------------------
+backend/
+  app/
+    api/routes/     auth, datasets, profiling, cleaning, analytics,
+                    visualization, ai, reports, history
+    core/           config.py (Settings) · security.py (JWT/PBKDF2) ·
+                    errors.py · logging_conf.py
+    models/         SQLAlchemy ORM models
+    schemas/        Pydantic request/response models
+    services/       ingestion · storage · datasets · profiling · cleaning ·
+                    analytics · visualization · ml · query_engine ·
+                    ai/{copilot, llm_client} · reporting
+    utils/          dataframe.py helpers
+    database/       base.py · session.py
+    main.py         FastAPI app factory + lifespan
+  tests/            pytest suite
+  requirements.txt
+frontend/
+  src/
+    components/     Layout, ProtectedRoute, ChatPanel, ChartRenderer, charts,
+                    DataTable, KpiCard, ui
+    pages/          Landing, Login, Register, Dashboard, Datasets,
+                    DatasetWorkspace, Copilot, Reports, History, NotFound
+    pages/workspace/  OverviewTab, ProfileTab, CleaningTab, AnalyticsTab,
+                      ChartsTab, CopilotTab, ReportsTab
+    lib/            api.ts (Axios + JWT) · types.ts · format.ts
+    store/          auth.tsx (auth context)
+    App.tsx, main.tsx
+  vite.config.ts    dev proxy /api -> 127.0.0.1:8000
+docs/architecture.md
+docker-compose.yml
+README.md
+DEVELOPMENT_STATUS.md
+
+
+================================================================================
+ PART B — HOW IT IS IMPLEMENTED
+================================================================================
+
+--------------------------------------------------------------------------------
+6. HIGH-LEVEL ARCHITECTURE
+--------------------------------------------------------------------------------
+  ┌────────────────────────────┐     HTTP /api/*     ┌──────────────────────────┐
+  │  React + TS + Vite + TW    │  ───────────────▶   │  FastAPI + Pydantic v2    │
+  │  Recharts · Router · Axios │   (Bearer JWT)      │  SQLAlchemy 2 services    │
+  └────────────────────────────┘   ◀───────────────  └────────────┬─────────────┘
+        (browser SPA)                JSON                │
+                                                     metadata in SQLite
+                                                     tabular data as parquet:
+                                     RAW file ──▶ CLEANED parquet
+                              storage/uploads/   storage/datasets/<id>/
+                                                 raw.parquet  current.parquet
+
+Two stores, on purpose:
+  - Relational DB  -> users, datasets metadata, activity, conversations, reports.
+  - Files on disk  -> the actual tabular data (parquet), plus the original upload.
+
+--------------------------------------------------------------------------------
+7. BACKEND LAYERING (ROUTES -> SERVICES -> MODELS)
+--------------------------------------------------------------------------------
+Each HTTP route is thin: it validates input (Pydantic schema), resolves the
+authenticated user + owned dataset (dependencies), calls a SERVICE, and returns a
+dict/model. All real logic lives in services/ so it is unit-testable and reusable.
+
+  main.py            creates the FastAPI app; lifespan runs configure_logging,
+                     storage.ensure_storage(), init_db(); registers all routers
+                     under the "/api" prefix; installs an exception handler that
+                     maps InsightOSError -> JSON {detail,status}.
+  core/config.py     Settings(BaseSettings): app_name, api_prefix="/api",
+                     secret_key, algorithm="HS256", access_token_expire_minutes=1440,
+                     database_url, storage_dir, max_upload_mb=200, preview_rows=100,
+                     cors_origins, openai_model, llm_timeout. Exposes llm_enabled.
+  core/security.py   hash_password / verify_password (PBKDF2-HMAC-SHA256) and
+                     create_access_token / decode_access_token (JWT HS256).
+  core/errors.py     InsightOSError (400) + NotFoundError(404), PermissionDenied
+                     Error(403), AuthError(401), ValidationError(422),
+                     ProcessingError(400).
+  api/deps.py        get_current_user (HTTPBearer -> decode -> load User);
+                     get_owned_dataset (404 if missing, 403 if not owner).
+
+--------------------------------------------------------------------------------
+8. DATABASE SCHEMA (SQLALCHEMY MODELS)
+--------------------------------------------------------------------------------
+Base is a SQLAlchemy 2 DeclarativeBase with a TimestampMixin (created_at/updated_at,
+utcnow defaults).
+
+  User
+    id (PK), email (unique, indexed), full_name, hashed_password, is_active,
+    created_at/updated_at, -> datasets relationship.
+
+  Dataset
+    id (PK, String(36) uuid4), user_id (FK users.id, ON DELETE CASCADE),
+    name, original_filename, file_type, size_bytes, row_count, column_count,
+    status (uploaded|profiled|cleaned), raw_path, current_path,
+    profile_json (cached profile), is_demo, description, timestamps.
+
+  Conversation
+    id (PK), dataset_id (FK), user_id (FK), title, timestamps.
+
+  Message
+    id (PK), conversation_id (FK), role (user|assistant), content,
+    payload_json (the plan/chart the assistant produced), timestamps.
+
+  Report
+    id (PK), dataset_id (FK), user_id (FK), title, report_type (pdf|excel|csv),
+    path (relative to storage), size_bytes, timestamps.
+
+  SavedDashboard
+    id (PK), user_id, dataset_id, name, config_json, timestamps.
+
+  CleaningOperation
+    id (PK), dataset_id, user_id, operation_type, params_json, description,
+    rows_before, rows_after, cols_before, cols_after, created_at.
+
+  DatasetActivity
+    id (PK), dataset_id, user_id, activity_type, detail, created_at.
+
+--------------------------------------------------------------------------------
+9. THE FULL DATA PIPELINE (UPLOAD -> REPORT), STEP BY STEP
+--------------------------------------------------------------------------------
+STEP 0 — AUTH
+  POST /api/auth/register or /api/auth/login -> returns a JWT. The frontend stores
+  it in localStorage ("insightos_token") and sends it as "Authorization: Bearer".
+
+STEP 1 — UPLOAD / INGESTION
+  POST /api/datasets/upload (multipart: file + optional name).
+    storage.validate_upload  -> extension must be .csv/.xlsx/.xls, size <= 200 MB,
+                                file must be non-empty.
+    ingestion.parse_file     -> CSV tried with encodings in order
+                                (utf-8, utf-8-sig, latin1, cp1252, utf-16);
+                                Excel via openpyxl (.xlsx) or xlrd (.xls).
+    _sanitize_columns        -> strip whitespace + de-duplicate column names.
+    The original file is written to storage/uploads/<user_id>/<dataset_id>/original.<ext>.
+  Then TWO parquet artefacts are written (data-lineage design):
+    raw.parquet      — the immutable snapshot of the upload.
+    current.parquet  — the working copy that cleaning will later transform.
+  A Dataset row is created (uuid4 id, row_count, column_count, status="uploaded")
+  and an "upload" DatasetActivity is logged. On any failure the partial directory
+  is cleaned up with shutil.rmtree.
+
+STEP 2 — PREVIEW
+  GET /api/datasets/{id}/preview?page=&page_size= -> dataframe_page() returns a page
+  of rows (page_size capped at 500) + total_rows/total_pages for the data grid.
+
+STEP 3 — PROFILING
+  GET /api/datasets/{id}/profile (cached in dataset.profile_json unless ?refresh=true).
+    profiling.profile_dataframe(df) returns:
+      overview          row/col counts, duplicates, total missing, memory,
+                        numeric/categorical/datetime column counts.
+      columns           per-column dtype, missing, unique, min/max/mean/std.
+      missing_by_column.
+      outliers          IQR 1.5*IQR rule per numeric column.
+      identifier_columns detection via name hints (id, code, key, number, no,
+                        uuid, zip, sku) + cardinality.
+      datetime_columns  (from try_parse_datetimes, 70% threshold).
+      correlation       matrix (limited to 25 numeric columns).
+      quality_score     0-100 + quality_issues list (penalty rules).
+    Sets dataset.status = "profiled".
+  GET /api/datasets/{id}/quality -> a slimmer view (score, issues, missing, outliers).
+
+STEP 4 — CLEANING (OPTIONAL, BUT THE HEART OF LINEAGE)
+  GET  /api/datasets/cleaning/operations -> the whitelist of available operations.
+  POST /api/datasets/{id}/clean  body {"operations":[{type,params}], "apply":bool}
+    apply=false -> DRY RUN: cleaning.preview() returns before/after summaries only.
+    apply=true  -> cleaning.apply_operations() runs each op IN ORDER on the current
+                   frame, then the RESULT is written back to current.parquet
+                   (raw.parquet is NEVER touched). row_count/column_count are
+                   updated, the cached profile_json is invalidated, status="cleaned",
+                   every op is recorded in CleaningOperation, and a "clean"
+                   activity is logged.
+    The 9 operations: drop_duplicates, drop_missing_rows, fill_missing
+      (mean/median/mode/constant/drop), drop_columns, rename_columns,
+      standardize_columns (snake_case), convert_type (numeric/integer/string/
+      datetime/boolean/category), trim_whitespace, clip_outliers (IQR).
+
+STEP 5 — ANALYTICS / KPIs
+  All analytics read the CURRENT frame.
+    analytics.infer_roles()    scans column names for semantic patterns
+                               (revenue, profit, cost, quantity, discount, order_id,
+                               customer_id, customer, product, segment, date, late,
+                               shipping, geo, status) and assigns roles like
+                               primary_date, revenue[], profit[], numeric[],
+                               group_candidates[].
+    full_analytics()           bundles overview + roles + KPIs + insights.
+    generate_kpis()            record_count, total_orders, total_customers,
+                               total_revenue, avg_order_value, revenue_per_customer,
+                               total_profit, profit_margin, total_units,
+                               total_discount, late_rate (only those whose columns
+                               exist).
+    generate_insights()        plain-language findings derived from the numbers.
+  Other endpoints: /analytics/numeric, /analytics/categorical,
+    POST /analytics/timeseries (freq D/W/M/Q/Y via query_engine),
+    POST /analytics/aggregate (group_by + metric + agg + top_n),
+    GET /analytics/correlation.
+
+STEP 6 — VISUALIZATION
+  GET  /api/datasets/{id}/charts/suggest -> visualization.suggest_charts():
+       recommends chart types from column roles/cardinality.
+  POST /api/datasets/{id}/charts/build   -> visualization.build_chart():
+       returns CHART-READY data (labels + series) for one of 10 chart types
+       (bar, hbar, line, area, pie, donut, scatter, histogram, box, heatmap).
+       The backend returns data; Recharts renders it.
+
+STEP 7 — AI COPILOT (CONTROLLED QUERY LAYER)  *see section 10 for depth*
+  POST /api/ai/chat {dataset_id, question, conversation_id?}
+    1. copilot.build_context(df) -> a SAFE context: schema (name+kind per non-PII
+       column), row/col count, inferred role columns, KPI definitions, and the
+       list of allowed operations. NO ROWS, NO PII columns.
+    2. copilot.plan_question() -> if an LLM key is set, the LLM returns a JSON plan
+       {"operation":..., "params":{...}}; else the deterministic rule_based_plan()
+       maps keywords (trend/top/correlation/missing/summary...) to an operation.
+    3. query_engine.execute_plan(df, plan) -> validates every column against the
+       real schema and every op against the whitelist, then runs deterministic
+       pandas code. Returns numbers + rows.
+    4. copilot.explain() -> narrates the verified result (LLM if available, else a
+       template). The LLM only PHRASES the numbers; it cannot invent them.
+    Every question and answer is persisted as Conversation + Message rows.
+  GET /api/ai/datasets/{id}/suggested-questions -> role-aware starter questions.
+  GET /api/ai/history, GET /api/ai/conversations/{id} -> conversation history.
+
+STEP 8 — ML & ADVANCED INSIGHTS
+  GET  /api/datasets/{id}/insights            -> ml.advanced_insights().
+  POST /api/datasets/{id}/analytics/anomalies -> IsolationForest (contamination
+        0.05, n_estimators 150, StandardScaler, needs >=30 rows, samples up to
+        20000) -> flags outlier rows.
+  POST /api/datasets/{id}/analytics/segments  -> KMeans (n_init 10) clustering into
+        2-10 segments with per-segment profiles.
+  POST /api/datasets/{id}/analytics/trend     -> OLS linear fit -> slope, R^2,
+        direction and a next-period forecast.
+
+STEP 9 — REPORTS
+  POST /api/reports/generate {dataset_id, report_type: pdf|excel|csv, title?}
+    reporting.build_report_data() -> overview + KPIs + insights + quality +
+       recommendations.
+    to_pdf()   -> reportlab, 5 sections.
+    to_excel() -> openpyxl workbook: sheets Overview / KPIs / Insights / Quality /
+                  Recommendations / Data.
+    to_csv()   -> the cleaned data.
+    The file is written to storage/reports/<dataset_id>/<uuid>.<ext>, a Report row
+    is saved, and a "report" activity logged.
+  GET /api/reports                -> list the user's reports.
+  GET /api/reports/{id}/download  -> streams the file (ownership-checked).
+
+STEP 10 — HISTORY
+  GET /api/history -> aggregated view: datasets, recent activity, cleaning ops,
+  conversations and reports for the current user.
+
+--------------------------------------------------------------------------------
+10. THE CONTROLLED QUERY LAYER (AI SAFETY MODEL) — THE CORE INNOVATION
+--------------------------------------------------------------------------------
+This is the single most important design point and the most likely interview
+deep-dive. The guarantee: AI NEVER executes arbitrary code/SQL.
+
+query_engine.py defines fixed whitelists:
+  AGGREGATIONS   sum, mean, median, min, max, count, nunique, std, var
+  FREQUENCIES    D, W, M, Q, Y
+  FILTER_OPS     eq, ne, gt, gte, lt, lte, in, contains, between
+  SUPPORTED_OPERATIONS
+                 aggregate, timeseries, top_n, describe, distribution,
+                 correlation, kpis, summary, filter
+
+The flow is:  question -> planner -> Plan -> VALIDATE -> EXECUTE -> narrate
+  - _require_columns() raises ValidationError if a plan references a column that
+    does not exist in the dataframe.
+  - _apply_filters() applies only whitelisted operators.
+  - execute_plan() dispatches on operation; anything unknown is rejected.
+So even if the LLM hallucinates a column or an operation, execution fails safely
+with a friendly message instead of running bad code.
+
+Extra safety:
+  - The LLM prompt (SYSTEM_PLANNER) explicitly forbids code/SQL and says "never
+    invent columns".
+  - build_context() strips PII columns (PII_HINTS: email, password, phone, street,
+    address, ssn, name, first_name, last_name, ...) and sends NO data rows.
+  - The narrator prompt (SYSTEM_NARRATOR) says "use ONLY the numbers provided".
+
+--------------------------------------------------------------------------------
+11. API SURFACE (EVERY ENDPOINT)
+--------------------------------------------------------------------------------
+AUTH
+  POST /api/auth/register        -> 201 UserOut + token
+  POST /api/auth/login           -> TokenResponse
+  GET  /api/auth/me              -> UserOut
+
+DATASETS
+  POST   /api/datasets/upload                    -> 201 DatasetOut
+  GET    /api/datasets                           -> list[DatasetOut]
+  GET    /api/datasets/{id}                      -> DatasetOut
+  PATCH  /api/datasets/{id}                      -> rename / describe
+  DELETE /api/datasets/{id}
+  GET    /api/datasets/{id}/preview?page=&page_size=
+
+PROFILING
+  GET /api/datasets/{id}/profile?refresh=
+  GET /api/datasets/{id}/quality
+
+CLEANING
+  GET  /api/datasets/cleaning/operations
+  POST /api/datasets/{id}/clean                  (apply=false = preview)
+  GET  /api/datasets/{id}/cleaning-history
+
+ANALYTICS
+  GET  /api/datasets/{id}/analytics
+  GET  /api/datasets/{id}/analytics/numeric?column=
+  GET  /api/datasets/{id}/analytics/categorical?column=&top_n=
+  POST /api/datasets/{id}/analytics/timeseries
+  POST /api/datasets/{id}/analytics/aggregate
+  GET  /api/datasets/{id}/analytics/correlation
+  GET  /api/datasets/{id}/insights
+  POST /api/datasets/{id}/analytics/anomalies?contamination=
+  POST /api/datasets/{id}/analytics/segments?n_clusters=
+  POST /api/datasets/{id}/analytics/trend?freq=
+
+VISUALIZATION
+  GET  /api/datasets/{id}/charts/suggest
+  POST /api/datasets/{id}/charts/build
+
+AI
+  POST /api/ai/chat                              -> ChatResponse
+  GET  /api/ai/history
+  GET  /api/ai/conversations/{id}
+  GET  /api/ai/datasets/{id}/suggested-questions
+
+REPORTS
+  POST /api/reports/generate
+  GET  /api/reports
+  GET  /api/reports/{id}/download
+
+HISTORY
+  GET /api/history
+
+MISC
+  GET /            -> app metadata
+  GET /api/health  -> {"status":"ok"}
+
+--------------------------------------------------------------------------------
+12. SECURITY DESIGN
+--------------------------------------------------------------------------------
+  - Passwords: PBKDF2-HMAC-SHA256, 390,000 iterations, 16-byte random salt,
+    stored as "pbkdf2_sha256$<iters>$<b64salt>$<b64hash>"; verified with
+    hmac.compare_digest (constant-time). Pure stdlib — no external bcrypt dep.
+  - Sessions: JWT (HS256, PyJWT), subject = user id, 1440-min default expiry.
+  - Ownership: get_owned_dataset enforces 404 (missing) vs 403 (not owner); AI and
+    report routes repeat the check. A user can never read another user's data.
+  - Path safety: storage.resolve_relative() re-anchors every stored path inside
+    storage_dir and rejects traversal (".." escapes).
+  - AI safety: controlled query layer (section 10) — no code/SQL execution.
+  - Config: no hardcoded secrets; everything via env (INSIGHTOS_* / OPENAI_*).
+    A dev default secret exists only so the app boots locally.
+  - CORS: configurable allow-list (default localhost:5173 / 127.0.0.1:5173).
+
+--------------------------------------------------------------------------------
+13. FRONTEND ARCHITECTURE
+--------------------------------------------------------------------------------
+  - React 18 + TypeScript SPA, built with Vite 5, styled with Tailwind.
+  - lib/api.ts: a single Axios instance; a request interceptor attaches the JWT
+    from localStorage; a response interceptor handles 401 (logout to /login).
+  - store/auth.tsx: React Context providing user + login/register/logout.
+  - components/ProtectedRoute.tsx: guards authenticated routes.
+  - pages/DatasetWorkspace.tsx: the tabbed BI cockpit — Overview (KPIs), Profiling,
+    Cleaning, Analytics, Charts, Copilot, Reports. Each tab hits its own endpoints.
+  - components/ChartRenderer.tsx + charts.tsx: convert backend chart-ready data
+    into Recharts components (bar/line/pie/area/scatter/etc.).
+  - components/ChatPanel.tsx: the copilot chat UI (shows plan, chart, used_llm).
+  - vite.config.ts dev proxy: "/api" -> http://127.0.0.1:8000 (host:true,
+    strictPort:true) so the browser never hits CORS/ipv6 issues in dev.
+
+--------------------------------------------------------------------------------
+14. DEPLOYMENT (DOCKER)
+--------------------------------------------------------------------------------
+  docker-compose.yml: two services.
+    backend   builds ./backend, exposes 8000, storage in a named volume
+              (insightos_storage) that holds uploads, reports and the SQLite DB.
+    frontend  builds ./frontend (multi-stage: build with Node -> serve with
+              Nginx), exposes 80 (host 8080), Nginx serves the SPA and proxies
+              /api to the backend.
+  Config via environment variables (INSIGHTOS_SECRET_KEY, OPENAI_API_KEY,
+  INSIGHTOS_DATABASE_URL, INSIGHTOS_CORS_ORIGINS ...).
+  Local dev: uvicorn (8000) + vite (5173) with the dev proxy.
+
+--------------------------------------------------------------------------------
+15. TESTING
+--------------------------------------------------------------------------------
+  Backend: pytest, 30 tests covering auth, datasets, cleaning, analytics KPI math,
+  the AI copilot (rule-based path) and reports. Run: `cd backend && pytest -q`.
+  Frontend: `npm run lint` (tsc --noEmit) and `npm run build` (tsc -b && vite build).
+  Runtime verification: a full API sweep (register -> upload -> profile -> analytics
+  -> charts -> clean -> copilot -> report, all 200) plus a headless-browser click-
+  through of every workspace tab. A 150k-row CSV and a 180k-row Excel both pass.
+
+--------------------------------------------------------------------------------
+16. TWO REAL BUGS THAT WERE FOUND AND FIXED
+--------------------------------------------------------------------------------
+BUG 1 — "Nothing works after upload" (dev only).
+  Root cause: the Vite dev server was listening on IPv6 ([::1]:5173) while the
+  backend listened on IPv4 (127.0.0.1:8000), and the proxy target was
+  "localhost:8000". The browser's /api/* calls returned ECONNREFUSED through the
+  proxy, so the whole session looked dead.
+  Fix: vite.config.ts -> host:true, strictPort:true, proxy target
+  "http://127.0.0.1:8000". Verified with a headless Chrome (CDP) session.
+
+BUG 2 — HTTP 500 on uploading common CSVs/Excel.
+  Root cause: pyarrow could not infer a single parquet type for a column mixing
+  ints and strings — the classic "Online Retail" InvoiceNo (536365 vs "C536379"):
+  "ArrowInvalid: Could not convert 'C536379' ... tried to convert to int64".
+  Fix: utils/dataframe.py write_parquet() now try/excepts ArrowException/ValueError
+  and, on failure, casts object columns to string before writing — so uploads and
+  cleaning never fail on mixed-type columns. Values are left unchanged.
+  Verified: reproduced the exact error, round-tripped the fix, 30 tests still pass,
+  and a mixed-type Excel now uploads (201) with all endpoints 200.
+
+INTERVIEWER TAKEAWAY: you diagnosed two non-obvious integration bugs (a
+network-stack mismatch and a schema-inference edge case) from symptoms, not guesses.
+
+
+================================================================================
+ PART C — INTERVIEW QUESTIONS & ANSWERS
+================================================================================
+(Answers are written as YOU would say them, in the first person, concise but deep.)
+
+--------------------------------------------------------------------------------
+SECTION 1 — PROJECT OVERVIEW / ELEVATOR PITCH
+--------------------------------------------------------------------------------
+Q1.1 "Tell me about this project."
+A: InsightOS is a full-stack AI BI copilot. You upload any CSV/Excel file and it
+automatically profiles, cleans, and analyzes it — computing KPIs, suggesting and
+building charts, answering plain-English questions, detecting anomalies,
+segmenting customers, and exporting PDF/Excel/CSV reports — inside an authenticated
+workspace. Its key idea is that all numbers are computed deterministically in
+Pandas; the LLM only plans a query and narrates the result, so it can never run code
+or hallucinate figures.
+
+Q1.2 "What was the hardest part?"
+A: Designing the AI layer to be both useful and safe. Instead of letting the model
+write SQL/Python, I built a "controlled query layer": the LLM returns a structured
+plan (operation + columns + filters) that is validated against a fixed operation
+whitelist and the dataset's real schema before any pandas code runs. That's what
+makes a "chat with your data" tool trustworthy.
+
+Q1.3 "Who is the user and what's the core value?"
+A: An analyst or non-technical business user with raw data and no time to model it.
+The value is: upload -> instant, trustworthy insights -> export, in minutes, with
+zero setup and no risk of the AI breaking anything.
+
+Q1.4 "What makes it different from Power BI / Tableau / ChatGPT-on-CSV?"
+A: vs BI tools: zero modeling, any file works, natural-language Q&A. vs LLM-on-CSV:
+safety and correctness — deterministic numbers, no code execution, no raw rows sent
+to the LLM, and a rule-based fallback so it works even without an API key.
+
+Q1.5 "What is the tech stack?"
+A: Backend: Python, FastAPI, Pydantic v2, SQLAlchemy 2, Pandas/NumPy, PyArrow,
+scikit-learn, reportlab, SQLite (Postgres-compatible). Frontend: React 18,
+TypeScript, Vite, Tailwind, Recharts, React Router, Axios. AI: any OpenAI-compatible
+endpoint (optional). Deployment: Docker + Nginx + docker-compose.
+
+--------------------------------------------------------------------------------
+SECTION 2 — ARCHITECTURE & DESIGN DECISIONS
+--------------------------------------------------------------------------------
+Q2.1 "Walk me through the architecture."
+A: A React SPA talks to a FastAPI backend over /api with JWT. The backend is a thin
+route layer over a service layer (ingestion, profiling, cleaning, analytics,
+visualization, ml, query_engine, ai, reporting). Metadata lives in SQLite via
+SQLAlchemy; the actual tabular data lives on disk as parquet (a raw copy and a
+current copy per dataset). Reports are files on disk too.
+
+Q2.2 "Why layered services instead of logic in the routes?"
+A: Testability and reuse. Routes handle HTTP concerns (validation, auth, status
+codes); services are pure functions over a dataframe or DB, so I can unit-test them
+directly and reuse them across endpoints (e.g. query_engine is used by both
+analytics routes and the copilot).
+
+Q2.3 "Why FastAPI?"
+A: Native async, Pydantic v2 validation, automatic OpenAPI/Swagger docs, and
+dependency injection (clean auth/ownership guards). It's also fast and well-suited
+to the pandas workloads behind a clean API boundary.
+
+Q2.4 "Why store tabular data as parquet instead of in the DB?"
+A: Parquet is columnar, compressed and fast for analytics, and keeps big frames out
+of the transactional DB. Storing 100k+ rows as DB rows would bloat the DB and slow
+queries; pandas reads/writes parquet efficiently. The DB stays for metadata/auth.
+
+Q2.5 "Why two files — raw.parquet and current.parquet?"
+A: Data lineage. The upload is the immutable raw snapshot; cleaning writes a
+separate current artefact. Raw is never overwritten, so the original is always
+recoverable and the transformation history is auditable.
+
+Q2.6 "How is the app structured for growth / how would you scale it?"
+A: Stateless backend + shared storage -> horizontally scalable behind a load
+balancer; swap SQLite for PostgreSQL via one URL; move parquet to object storage
+(S3); the service layer makes it easy to extract heavy jobs to a task queue
+(Celery/RQ) for large files.
+
+--------------------------------------------------------------------------------
+SECTION 3 — DATA PIPELINE & ETL
+--------------------------------------------------------------------------------
+Q3.1 "Describe the data pipeline end to end."
+A: Upload -> validate (ext/size/empty) -> parse (CSV with encoding fallbacks,
+Excel via openpyxl/xlrd) -> sanitize columns -> write raw.parquet + current.parquet
+-> profile -> optional cleaning (writes back to current.parquet only) -> analytics/
+KPIs -> visualization -> AI copilot (plan->validate->execute->narrate) -> ML ->
+report export. Each stage reads the current frame, so downstream always sees the
+latest cleaned data.
+
+Q3.2 "How do you read CSV files safely?"
+A: I try encodings in order — utf-8, utf-8-sig, latin1, cp1252, utf-16 — so files
+from different systems load, and I use low_memory=False for consistent dtypes. Excel
+.xlsx uses openpyxl and legacy .xls uses xlrd.
+
+Q3.3 "What is data lineage here and why does it matter?"
+A: Lineage = the chain from the untouched raw file to the cleaned current artefact.
+It matters for trust and reproducibility: users can always see/revert to the
+original, and every cleaning operation is logged with before/after row and column
+counts.
+
+Q3.4 "What cleaning operations do you support?"
+A: Nine whitelisted ones: drop duplicates, drop missing rows, fill missing
+(mean/median/mode/constant or drop), drop columns, rename columns, standardize to
+snake_case, convert type, trim whitespace, and clip outliers by the IQR rule. They
+can be previewed (dry run) before being applied, and each is recorded.
+
+Q3.5 "How do you preview cleaning without applying it?"
+A: The request has apply=false; the service returns before/after summaries and the
+operation log without writing to disk. Only apply=true rewrites current.parquet.
+
+Q3.6 "What edge case in the pipeline bit you?"
+A: Parquet type inference on mixed-type columns (an ID column with both 536365 and
+"C536379"). Arrow tried int64 and failed with a 500. I made write_parquet fall back
+to stringifying object columns it can't infer, so uploads never crash on such data.
+
+--------------------------------------------------------------------------------
+SECTION 4 — THE AI COPILOT & CONTROLLED QUERY LAYER (DEEP DIVE)
+--------------------------------------------------------------------------------
+Q4.1 "How does the AI copilot work?"
+A: Four stages. (1) Build a safe context — schema, inferred roles, KPI definitions,
+allowed operations — with NO rows and NO PII columns. (2) Plan — the LLM (or a
+rule-based planner if no key) turns the question into a JSON plan of
+{operation, params}. (3) Validate + execute — query_engine checks that the
+operation is whitelisted and every column exists, then runs deterministic pandas.
+(4) Narrate — the LLM (or a template) phrases the verified numbers into prose.
+
+Q4.2 "Doesn't the LLM write SQL? Isn't that dangerous?"
+A: No. The LLM never writes SQL or Python. It only emits a structured plan chosen
+from a fixed set of operations, and every column it references is validated against
+the real schema. Nothing the model says is executed as code. That's the core safety
+guarantee.
+
+Q4.3 "What if the LLM hallucinates a column or operation?"
+A: query_engine._require_columns raises a ValidationError for unknown columns, and
+execute_plan rejects unknown operations. The user gets a friendly "I couldn't
+compute that from the available data" message, and nothing bad runs.
+
+Q4.4 "What happens if there's no API key?"
+A: The rule_based_plan() planner handles the common question types deterministically
+— trend/time questions map to timeseries, "top/highest/best" to top_n, "correlation"
+to correlation, "missing/quality/duplicate" to summary, "kpi/overview/insight" to
+kpis, "compare/by" to aggregate, otherwise describe/summary. So the product works
+fully offline; the LLM just makes phrasing and intent detection richer.
+
+Q4.5 "Is user data sent to the LLM?"
+A: No raw rows are sent. build_context sends only schema metadata (column names +
+kinds), counts, inferred roles and KPI definitions, and it strips PII columns
+(email, phone, address, name, ssn, etc.) first. The narrator receives only the
+already-computed result numbers, not the dataset.
+
+Q4.6 "How do you stop the LLM from inventing numbers?"
+A: It has no access to the data, so it can't. The numbers come from pandas; the
+narrator prompt instructs it to use only the provided figures. In the no-LLM path a
+template narrates the real numbers directly.
+
+Q4.7 "Why not just let the model generate pandas code and run it in a sandbox?"
+A: Sandboxing is fragile and easy to bypass, and it produces non-reproducible
+answers. A validated whitelist gives me determinism, auditability and safety with a
+much smaller attack surface. The trade-off is that I must pre-define the operation
+set, which I was happy to do.
+
+Q4.8 "How would you extend the copilot with a new capability?"
+A: Add the operation to SUPPORTED_OPERATIONS in query_engine (with column
+validation and a pandas implementation), expose it in plan_schema_hint so the LLM
+knows it exists, add a rule trigger if useful, and add a narration template. Then a
+test.
+
+Q4.9 "What are the supported operations?"
+A: aggregate, timeseries, top_n, describe, distribution, correlation, kpis,
+summary, filter.
+
+--------------------------------------------------------------------------------
+SECTION 5 — ANALYTICS, KPIs & ML
+--------------------------------------------------------------------------------
+Q5.1 "How do you compute KPIs on an arbitrary, unknown dataset?"
+A: I infer semantic roles by scanning column names for patterns — revenue, profit,
+cost, quantity, discount, order_id, customer_id, customer, product, segment, date,
+late, shipping, geo, status. Then I compute only the KPIs whose source columns
+exist: total revenue, order count, AOV, customers, profit, margin, units, discount,
+late rate, etc. It adapts to whatever's in the file.
+
+Q5.2 "How is the quality score computed?"
+A: A 0-100 score derived from penalty rules over missingness, duplicate rows,
+constant/high-cardinality columns and outliers, together with a list of human-
+readable quality issues.
+
+Q5.3 "How do you detect outliers?"
+A: In profiling I use the IQR rule (values beyond 1.5*IQR from the quartiles). For
+multivariate anomalies I use scikit-learn's IsolationForest over scaled numeric
+features (contamination 0.05).
+
+Q5.4 "How does segmentation work?"
+A: KMeans over standardized numeric features, with n_init=10 for stability and a
+configurable k (2-10). I then profile each cluster (size, means) so the segments
+are interpretable.
+
+Q5.5 "How do you analyze trends?"
+A: I aggregate a metric over a time frequency (D/W/M/Q/Y), fit an OLS linear
+regression to get slope, R-squared and direction, and project the next period. R^2
+tells the user how trustworthy the trend is.
+
+Q5.6 "How do you pick which charts to recommend?"
+A: From column roles and cardinality: a low-cardinality categorical + a numeric
+metric -> bar/pie; a datetime + numeric -> line/area; two numerics -> scatter; a
+single numeric -> histogram/box; many numerics -> correlation heatmap.
+
+Q5.7 "What does the time-series function handle about frequencies?"
+A: D/W/M/Q/Y resampling with a configurable aggregation per period, plus a
+period-over-period growth calculation surfaced in the narration.
+
+--------------------------------------------------------------------------------
+SECTION 6 — BACKEND (FASTAPI / PYDANTIC / SQLALCHEMY)
+--------------------------------------------------------------------------------
+Q6.1 "How is the FastAPI app organized?"
+A: main.py builds the app, runs a lifespan (logging, storage setup, DB init),
+registers routers under the /api prefix, configures CORS, and installs a global
+exception handler that turns InsightOSError into JSON. Routes are grouped by domain.
+
+Q6.2 "How does dependency injection help here?"
+A: get_db yields a request-scoped DB session; get_current_user decodes the JWT and
+loads the user; get_owned_dataset enforces ownership once, so routes stay tiny and
+security is centralized.
+
+Q6.3 "How do you validate input/output?"
+A: Pydantic v2 schemas for every request/response. Bad payloads return 422
+automatically; business rule failures raise typed errors (ValidationError etc.)
+handled centrally.
+
+Q6.4 "Why a custom error hierarchy?"
+A: InsightOSError with status codes (404 NotFound, 403 PermissionDenied, 401 Auth,
+422 Validation, 400 Processing) lets services raise intent-revealing errors and the
+global handler maps them to correct HTTP responses consistently.
+
+Q6.5 "How does config work?"
+A: A Pydantic BaseSettings reads INSIGHTOS_* and OPENAI_* environment variables,
+with dev defaults so it boots locally. Nothing is hardcoded; llm_enabled is derived
+from whether an API key is present.
+
+Q6.6 "What is the SQLAlchemy style used?"
+A: SQLAlchemy 2 declarative models with a DeclarativeBase and a TimestampMixin, and
+2.0-style queries (select(...) + db.scalars). A single session factory with
+check_same_thread=False for SQLite and pool_pre_ping.
+
+Q6.7 "How do you return dataframes as JSON?"
+A: utils.to_native() recursively converts numpy/pandas scalars, NaN/Inf and
+timestamps into JSON-safe values, so responses never fail serialization.
+
+--------------------------------------------------------------------------------
+SECTION 7 — DATABASE & DATA MODELING
+--------------------------------------------------------------------------------
+Q7.1 "What are your main tables?"
+A: User, Dataset, DatasetActivity, Conversation, Message, CleaningOperation,
+Report, SavedDashboard.
+
+Q7.2 "How are datasets owned/protected?"
+A: Dataset.user_id is a foreign key with ON DELETE CASCADE. Every access goes
+through get_owned_dataset, which 404s if missing and 403s if the caller isn't the
+owner.
+
+Q7.3 "Why SQLite and how do you move to Postgres?"
+A: SQLite gives zero-config local dev; I keep the code PostgreSQL-compatible and
+only the DATABASE_URL changes to switch.
+
+Q7.4 "How do you keep row_count/column_count in sync after cleaning?"
+A: The clean route rewrites current.parquet and updates the Dataset row's counts and
+status, and invalidates the cached profile so it's recomputed on next request.
+
+Q7.5 "What indexing/constraints do you have?"
+A: email is unique+indexed on User; Dataset.id is a uuid4 string PK; FK cascades on
+user deletion; timestamps on every table for audit.
+
+--------------------------------------------------------------------------------
+SECTION 8 — SECURITY & AUTHENTICATION
+--------------------------------------------------------------------------------
+Q8.1 "How are passwords stored?"
+A: PBKDF2-HMAC-SHA256 with 390,000 iterations and a per-user 16-byte random salt,
+stored as pbkdf2_sha256$iters$salt$hash, verified with constant-time
+hmac.compare_digest. I used the stdlib to avoid an extra dependency.
+
+Q8.2 "How does auth flow work?"
+A: Register/login returns a JWT (HS256) whose subject is the user id. The client
+sends "Authorization: Bearer <token>"; the backend decodes it, loads the user, and
+401s on invalid/expired tokens. The frontend stores it in localStorage and attaches
+it via an Axios interceptor.
+
+Q8.3 "How do you prevent one user reading another's data?"
+A: Ownership checks on every dataset-scoped route (403 otherwise) and on AI/report
+routes too, plus path-traversal protection via resolve_relative.
+
+Q8.4 "How do you handle AI as an attack surface?"
+A: The LLM can't execute anything — its output is a validated plan only; it never
+receives raw rows or PII columns; and only whitelisted operations run. So prompt
+injection can at worst produce an invalid plan that's rejected.
+
+Q8.5 "How do you manage secrets?"
+A: Environment-driven config only; a dev default secret exists solely to boot
+locally and is overridden in deployment via INSIGHTOS_SECRET_KEY.
+
+Q8.6 "What's missing for production hardening?"
+A: Refresh tokens / shorter access-token TTL, rate limiting, HTTPS termination,
+secrets manager, per-tenant storage isolation, and antivirus scanning of uploads.
+
+--------------------------------------------------------------------------------
+SECTION 9 — FRONTEND (REACT / TYPESCRIPT)
+--------------------------------------------------------------------------------
+Q9.1 "How is the frontend structured?"
+A: A React 18 + TS SPA. lib/api.ts is a single Axios instance with JWT request and
+401 response interceptors; store/auth.tsx is an auth Context; ProtectedRoute guards
+authenticated pages; DatasetWorkspace is the tabbed BI cockpit; ChartRenderer +
+charts.tsx map backend chart data to Recharts; ChatPanel is the copilot UI.
+
+Q9.2 "How does the frontend talk to the backend in dev?"
+A: Vite proxies /api to http://127.0.0.1:8000, so there's no CORS issue in dev and
+the same relative paths work in production behind Nginx.
+
+Q9.3 "How do you handle the token?"
+A: Stored in localStorage as insightos_token; attached by the Axios request
+interceptor; cleared and redirected to /login on a 401.
+
+Q9.4 "Why Tailwind + Recharts?"
+A: Tailwind lets me build the dashboard quickly with consistent spacing; Recharts is
+a composable React charting library that consumes the chart-ready JSON my backend
+produces, so all rendering logic stays in the frontend.
+
+Q9.5 "What's a known limitation you'd fix?"
+A: The production bundle warns about a >500 kB chunk (Recharts); I'd code-split
+route-level components with dynamic imports to shrink the initial load.
+
+--------------------------------------------------------------------------------
+SECTION 10 — PERFORMANCE, SCALING & EDGE CASES
+--------------------------------------------------------------------------------
+Q10.1 "What about very large files?"
+A: Uploads are capped at 200 MB. Preview pages are capped at 500 rows. Anomaly
+detection samples up to 20,000 rows. For genuinely huge data I'd move ingestion and
+ML to background workers and stream/parquet-partition on object storage.
+
+Q10.2 "How do you keep responses fast?"
+A: Columnar parquet reads, slicing/paging for the grid, caching the profile in
+profile_json (recomputed only on demand/refresh), and limiting heavy ops (anomaly
+row sampling, correlation capped to 25 numeric columns, group cardinality capped at
+50 for auto-charts).
+
+Q10.3 "How do you handle datasets with no revenue/date columns?"
+A: Role inference is optional — every KPI, insight, chart and copilot answer is
+conditional on the relevant columns existing, so a dataset with only generic
+numerics/categoricals still produces summaries, distributions and quality analysis.
+
+Q10.4 "What about empty or malformed uploads?"
+A: validate_upload rejects bad extensions, oversized files and empty files up front
+with clear errors; the raw upload directory is cleaned up if ingestion fails
+mid-way.
+
+Q10.5 "How do you scale the AI part?"
+A: The planner/narrator calls are I/O-bound httpx calls with a timeout, and the
+client never crashes the request if the LLM fails — it falls back to the rule-based
+planner/template. I'd add response caching and per-user rate limits.
+
+--------------------------------------------------------------------------------
+SECTION 11 — TESTING & QUALITY
+--------------------------------------------------------------------------------
+Q11.1 "How do you test this?"
+A: 30 pytest tests on the backend covering auth, dataset lifecycle, cleaning,
+analytics KPI math, the AI copilot (rule-based path) and report generation.
+Frontend uses tsc --noEmit and a production build as gates.
+
+Q11.2 "Why KPI-math tests specifically?"
+A: KPIs are the trust anchor — if a number is wrong the whole product is
+untrustworthy. I assert exact expected values on a known dataframe.
+
+Q11.3 "How did you verify end-to-end behavior?"
+A: A full API sweep (register -> upload -> profile -> analytics -> charts -> clean
+-> copilot -> report, all 200) plus a headless-browser session clicking every
+workspace tab, checking zero runtime errors, with both a 150k-row CSV and a 180k-row
+Excel.
+
+Q11.4 "What would you add test-wise?"
+A: A CI workflow running pytest + npm build, frontend component tests, and
+property-based tests for the query engine's validation.
+
+--------------------------------------------------------------------------------
+SECTION 12 — DEPLOYMENT & DEVOPS
+--------------------------------------------------------------------------------
+Q12.1 "How is it deployed?"
+A: docker-compose with two services: a backend image (uvicorn) and a multi-stage
+frontend image (Node build -> Nginx serving the SPA and proxying /api). A named
+volume persists uploads, reports and the SQLite DB.
+
+Q12.2 "Why Nginx in front of the SPA?"
+A: It serves the static build efficiently, handles SPA fallback routing, and reverse-
+proxies /api to the backend, so the browser sees a single origin (no CORS).
+
+Q12.3 "How is configuration handled across environments?"
+A: Only environment variables — the same images run everywhere; you inject secrets
+and URLs at deploy time.
+
+Q12.4 "What health checks exist?"
+A: /api/health on the backend and the Nginx root for the frontend.
+
+--------------------------------------------------------------------------------
+SECTION 13 — BEHAVIORAL / "WHY DID YOU DO X"
+--------------------------------------------------------------------------------
+Q13.1 "What was your most important design decision?"
+A: The controlled query layer. It's what makes an LLM BI tool safe and trustworthy
+— deterministic numbers, no code execution, no raw data to the model.
+
+Q13.2 "Tell me about a bug you fixed."
+A: Two. (1) A dev-only "nothing works" that was really an IPv6/IPv4 mismatch in the
+Vite proxy — fixed by pinning the proxy to 127.0.0.1 and host:true. (2) A 500 on
+uploading common CSVs caused by PyArrow failing to infer a type for a mixed int/
+string ID column — fixed by stringifying object columns in write_parquet on that
+failure. Both were diagnosed from symptoms and verified with reproductions.
+
+Q13.3 "What would you do differently?"
+A: Add CI from day one, decouple heavy analysis into background workers earlier,
+and code-split the frontend bundle.
+
+Q13.4 "How would you onboard another engineer to this codebase?"
+A: Start with README + docs/architecture.md, then main.py -> routes -> services ->
+models; the service layer is where the business logic lives; the query_engine and
+copilot are the parts to understand deeply because they encode the safety model.
+
+Q13.5 "What are you most proud of?"
+A: Making "chat with your data" both genuinely useful and provably safe by
+construction — the AI physically cannot fabricate a number or execute code.
+
+--------------------------------------------------------------------------------
+SECTION 14 — RAPID-FIRE QUICK ANSWERS
+--------------------------------------------------------------------------------
+- Allowed file types?              .csv, .xlsx, .xls.
+- Max upload size?                 200 MB (max_upload_mb).
+- Preview page size cap?           500 rows.
+- Supported time frequencies?      D, W, M, Q, Y.
+- Password hashing?                PBKDF2-HMAC-SHA256, 390k iters, per-user salt.
+- JWT algorithm / expiry?          HS256 / 1440 minutes default.
+- Anomaly algorithm?               IsolationForest (contamination 0.05).
+- Segmentation algorithm?          KMeans (n_init 10, k 2-10).
+- Default DB?                      SQLite (Postgres-compatible).
+- Tabular storage format?          Parquet (raw + current per dataset).
+- Report formats?                  PDF (reportlab), Excel (openpyxl), CSV.
+- Number of cleaning ops?          9.
+- Number of chart types?           10.
+- Copilot endpoint?                POST /api/ai/chat.
+- Upload endpoint?                 POST /api/datasets/upload.
+- Does the AI write SQL?           No — never. Structured plans only.
+- Does the LLM see raw rows?       No — schema/PII-stripped context only.
+- Works without an API key?        Yes — deterministic rule-based planner.
+- Backend tests?                   30 passing.
+- Frontend build command?          npm run build (tsc -b && vite build).
+
+================================================================================
+ END OF REFERENCE
+================================================================================

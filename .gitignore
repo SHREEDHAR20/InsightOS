@@ -1,0 +1,37 @@
+# ---- Python ----
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# ---- Node / frontend ----
+node_modules/
+frontend/dist/
+frontend/tsconfig.tsbuildinfo
+
+# ---- Environment / secrets ----
+.env
+.env.*
+!.env.example
+*.local
+
+# ---- InsightOS runtime artefacts ----
+backend/storage/
+backend/insightos.db
+backend/*.db
+storage/
+
+# ---- OS / editor ----
+.DS_Store
+.idea/
+.vscode/
+*.log
+
+# Environment files
+.env
+.env.*
+!.env.example

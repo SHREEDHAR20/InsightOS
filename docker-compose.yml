@@ -1,0 +1,41 @@
+# ============================================================================
+# InsightOS – local/production-style stack
+#   frontend (Nginx + built React app)  ->  backend (FastAPI)
+# Run:  docker compose up --build
+# Then open http://localhost:8080  (API docs at http://localhost:8000/docs)
+# ============================================================================
+services:
+  backend:
+    build: ./backend
+    image: insightos-backend:latest
+    environment:
+      # --- security (override in a real deployment!) ---
+      INSIGHTOS_SECRET_KEY: ${INSIGHTOS_SECRET_KEY:-dev-insecure-secret-change-me}
+      ACCESS_TOKEN_EXPIRE_MINUTES: ${ACCESS_TOKEN_EXPIRE_MINUTES:-1440}
+      # --- storage / database (persisted in a named volume) ---
+      INSIGHTOS_STORAGE_DIR: /app/storage
+      INSIGHTOS_DATABASE_URL: sqlite:////app/storage/insightos.db
+      # --- AI (optional OpenAI-compatible LLM; empty key => rule-based fallback) ---
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      OPENAI_BASE_URL: ${OPENAI_BASE_URL:-https://api.openai.com/v1}
+      OPENAI_MODEL: ${OPENAI_MODEL:-gpt-4o-mini}
+      # --- CORS (browser origin of the frontend) ---
+      INSIGHTOS_CORS_ORIGINS: ${INSIGHTOS_CORS_ORIGINS:-http://localhost:8080,http://localhost:5173}
+    volumes:
+      # Uploaded datasets, generated reports and the SQLite DB.
+      - insightos_storage:/app/storage
+    ports:
+      - "8000:8000"
+    restart: unless-stopped
+
+  frontend:
+    build: ./frontend
+    image: insightos-frontend:latest
+    depends_on:
+      - backend
+    ports:
+      - "8080:80"
+    restart: unless-stopped
+
+volumes:
+  insightos_storage:
